@@ -1,5 +1,5 @@
 // ==========================================================
-// Mock Top-X% Pipeline  --  V0.9.0
+// Mock Top-X% Pipeline  --  V1.0.0
 // Author 	: Kolja Hildenbrand
 // Date   	: 2026-06-18
 // Status	: Current
@@ -16,6 +16,10 @@
 //         composite (saveNumberedRoiQc); the number == roi_index, so a CSV row
 //         can be matched back to the region it came from. (automatic /
 //         manual-threshold modes stay one pooled cytosol per image = roi_index 1.)
+//  - QC + MASKS (manual draw): the QC outline is the CARVED cytosol (union of
+//         the cleaned regions, Cyto_All), so excluded artifacts and the nucleus
+//         show as holes — not the raw drawn outline. The cytosol / artifact /
+//         nucleus masks are saved via saveMasksTif, like the other modes.
 //  - NEW: the nucleus include/exclude question is asked ONCE in the startup
 //         mode dialog (global EXCLUDE_NUC, default ON), like the coloc macro,
 //         and now applies to ALL modes: automatic / manual threshold subtract it
@@ -73,7 +77,7 @@
 
 // ============== 1. CONFIG (globals via `var`) ==============
 // Reproducibility
-var MACRO_VERSION = "0.9.0";
+var MACRO_VERSION = "1.0.0";
 
 // Runtime state
 var INPUT_DIR;
@@ -434,13 +438,38 @@ function processManualDrawRois(imgName, cellLine, tp, comboKey, m1, m2) {
 
     if (EXCLUDE_NUC) makeNucleusMask("DAPI_channel");   // built once, reused per ROI
 
+    // Whole-image artifact mask (same threshold cleanCytosolMask uses per region),
+    // kept for the saved mask TIF. Named "Artifact_All" so the per-region
+    // cleanCytosolMask can still build its own transient "Artifact_Mask".
+    buildCombinedArtifactMask(m1, m2);
+    selectWindow("Artifact_Mask"); rename("Artifact_All");
+
+    // Accumulator for the CLEANED cytosol of every region (union). measureOneDrawnRoi
+    // stamps each measured region into it; it drives the CARVED QC outline (so the
+    // excluded artifacts/nucleus show as holes) and the saved cytosol mask.
+    selectWindow(m1 + "_channel");
+    getDimensions(W, H, ch, sl, fr);
+    newImage("Cyto_All", "8-bit black", W, H, 1);
+
     for (i = 0; i < nRois; i = i + 1)
         measureOneDrawnRoi(i, imgName, cellLine, tp, comboKey, m1, m2);
 
-    // QC: composite with every drawn region outlined + numbered (number == roi_index).
+    // QC: composite + CARVED cytosol outline (artifacts/nucleus excluded) + numbers.
     if (SAVE_COMPOSITE_JPG) saveNumberedRoiQc(imgName, m1, m2, nRois);
 
+    // Masks: rename the accumulators to the standard names so saveMasksTif saves
+    // them (Cell_Mask is absent in draw mode -> simply not saved).
+    if (SAVE_MASKS) {
+        selectWindow("Cyto_All"); setThreshold(1, 255); run("Convert to Mask"); rename("Cytosol_Mask");
+        if (isOpen("Artifact_All")) { selectWindow("Artifact_All"); rename("Artifact_Mask"); }
+        saveMasksTif(imgName);
+    }
+
     closeIfOpen("Nucleus_Mask");
+    closeIfOpen("Cyto_All");
+    closeIfOpen("Cytosol_Mask");
+    closeIfOpen("Artifact_All");
+    closeIfOpen("Artifact_Mask");
 }
 
 // ------------------------------
@@ -495,6 +524,16 @@ function measureOneDrawnRoi(i, imgName, cellLine, tp, comboKey, m1, m2) {
 
     measureAndWrite(m1, m1 + "_channel", cytoRoiId, nCyto, nArtifactsExcluded, cytoMaxM1, imgName, cellLine, tp, comboKey, (i+1));
     measureAndWrite(m2, m2 + "_channel", cytoRoiId, nCyto, nArtifactsExcluded, cytoMaxM2, imgName, cellLine, tp, comboKey, (i+1));
+
+    // Stamp the measured (cleaned, artifact/nucleus-free) region into the union
+    // accumulator using the proven selection, for the carved QC + saved cyto mask.
+    if (isOpen("Cyto_All")) {
+        selectWindow("Cyto_All");
+        roiManager("Select", cytoRoiId);
+        setColor(255);
+        fill();
+        run("Select None");
+    }
 
     roiManager("Select", cytoRoiId);
     roiManager("Delete");
@@ -1050,11 +1089,11 @@ function saveQcOverlay(imgName, m1) {
 }
 
 // ------------------------------
-// QC for MANUAL-DRAW mode: a composite of the 3 RAW channels with every drawn
-// region outlined AND numbered. The number == roi_index in the CSV, so a row can
-// be matched back to the region it came from. Expects the drawn ROIs to be in the
-// ROI Manager at indices 0..nRois-1 (the temp cytosol ROIs are deleted by
-// measureOneDrawnRoi, so only the drawn regions remain).
+// QC for MANUAL-DRAW mode: a composite of the 3 RAW channels with the CARVED
+// cytosol outline (the union of the measured/cleaned regions in Cyto_All, so the
+// excluded artifacts and the nucleus show as holes) AND a number per region. The
+// number == roi_index in the CSV; it is placed at each DRAWN region's centre
+// (drawn ROIs sit in the ROI Manager at indices 0..nRois-1).
 // ------------------------------
 function saveNumberedRoiQc(imgName, m1, m2, nRois) {
     if (!isOpen(m1 + "_channel") || !isOpen(m2 + "_channel") || !isOpen("DAPI_channel")) {
@@ -1071,15 +1110,30 @@ function saveNumberedRoiQc(imgName, m1, m2, nRois) {
     Stack.setChannel(2); run("Enhance Contrast", "saturated=0.35");
     Stack.setChannel(3); run("Enhance Contrast", "saturated=0.35");
     run("Stack to RGB");
+    rename("QC_RGB");
 
-    nR = roiManager("count");
-    for (i = 0; i < nR; i = i + 1) { roiManager("Select", i); run("Add Selection..."); }
-    run("Flatten");                       // bake the outlines into a new RGB image
+    // CARVED cytosol outline: select the union of cleaned regions on Cyto_All
+    // (threshold-based selection avoids any mask-polarity ambiguity), transfer it
+    // to the composite and bake it in. Holes = excluded artifacts + nucleus.
+    if (isOpen("Cyto_All")) {
+        selectWindow("Cyto_All");
+        setThreshold(1, 255);
+        run("Create Selection");
+        resetThreshold();
+        if (selectionType() != -1) {
+            selectWindow("QC_RGB");
+            run("Restore Selection");
+            run("Add Selection...");
+            run("Select None");
+        }
+    }
+    selectWindow("QC_RGB");
+    run("Flatten");                       // bake the carved outline into the RGB
 
-    // Number each region (number == roi_index). drawString writes onto the RGB.
+    // Number each region (number == roi_index) at its DRAWN-ROI centre.
     setFont("SansSerif", 36, "bold antialiased");
     setColor(255, 255, 0);
-    for (i = 0; i < nR; i = i + 1) {
+    for (i = 0; i < nRois; i = i + 1) {
         roiManager("Select", i);
         getSelectionBounds(bx, by, bw, bh);
         run("Select None");
@@ -1090,9 +1144,10 @@ function saveNumberedRoiQc(imgName, m1, m2, nRois) {
     qcDir = MEASURE_DIR_RUN_ID + "qc" + File.separator;
     qcPath = qcDir + RUN_ID + "_" + imgName + "_qc_rois.jpg";
     saveAs("Jpeg", qcPath);
-    print("  saved numbered ROI QC (" + nR + " regions) -> " + qcPath);
+    print("  saved numbered ROI QC (" + nRois + " regions, carved cytosol) -> " + qcPath);
 
     close();
+    closeIfOpen("QC_RGB");
     closeIfOpen("Composite (RGB)");
     closeIfOpen("Composite");
     setOption("BlackBackground", true);

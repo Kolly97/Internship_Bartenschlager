@@ -17,7 +17,7 @@
 | v0.7.2  | Robust trimmed `mean + k·std` artifact fence with a separation gate; CSV second artifact column → `artifact_k`. |
 | v0.8.0  | Reverted to a single fixed high `ARTIFACT_UPPER_BOUND` for all channels; added `logChannelMaxInCytosol()` + CSV `cyto_max_raw` to calibrate it. |
 | v0.8.1  | Flexible filename tokens: `askTokenMapping()` picks which token holds marker1/marker2/timepoint; cell line is the dialog choice, not parsed. |
-| v1.0.0 (current)  | Third cytosol mode **manual draw** (freehand region(s) like the coloc macro), measured **per ROI** and **numbered** in the QC; nucleus include/exclude asked once in the mode dialog (all modes). CSV gains `roi_index`, `exclude_nuc`. |
+| v1.0.0 (current) | Third cytosol mode **manual draw** (freehand region(s) like the coloc macro), measured **per ROI** and **numbered** in the QC; nucleus include/exclude asked once in the mode dialog (all modes). CSV gains `roi_index`, `exclude_nuc`. |
 
 ---
 
