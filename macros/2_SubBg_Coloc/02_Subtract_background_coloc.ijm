@@ -1,5 +1,5 @@
 // ==========================================================
-// Background Subtraction + Coloc Prep Pipeline  --  V1.0.0
+// Background Subtraction + Coloc Prep Pipeline  --  V1.0.1
 // Author 	: Kolja Hildenbrand
 // Date   	: 2026-06-04
 // Status	: Current
@@ -138,7 +138,7 @@
 // ============== 1. CONFIG ==================================
 
 // Reproducibility
-var MACRO_VERSION = "1.0.0";
+var MACRO_VERSION = "1.0.1";
 
 // Runtime state
 var INPUT_DIR;
@@ -222,8 +222,6 @@ setOption("BlackBackground", true);
 chooseInputDir();
 RUN_ID = makeRunId();
 askModeAndConfig();    // also calls applyCellLineDefaults() + ensureMorphoLibJ()
-// Manual ROI: ask the nucleus include/exclude choice ONCE for the whole run.
-if (ROI_MODE == "manual_draw" && COLOC_MODE != "none") askManualRoiOptions();
 askBackgroundValues();
 buildOutputDir();
 if (COLOC_MODE != "none") initColocCsv();
@@ -312,8 +310,8 @@ function askTokenMapping(sampleFile) {
     Dialog.addMessage("Example file:\n  " + sampleFile + "\n\n"
         + "Pick which token holds each field (cell line comes from the dialog, not the name).");
     Dialog.addRadioButtonGroup("Token of timepoint:", labels, 1, n, defTp);
-    Dialog.addRadioButtonGroup("Token of marker 1:",  labels, 1, n, defM1);
-    Dialog.addRadioButtonGroup("Token of marker 2:",  labels, 1, n, defM2);
+    Dialog.addRadioButtonGroup("Token of marker 1 in Channel 1:",  labels, 1, n, defM1);
+    Dialog.addRadioButtonGroup("Token of marker 2 in Channel 2:",  labels, 1, n, defM2);
     
     Dialog.show();
 
@@ -1010,23 +1008,6 @@ function closeAutoMaskWindows() {
     closeIfOpen("Gate_Mask");
     closeIfOpen("terr_tmp");
     closeIfOpen("cell_tmp");
-}
-
-// ------------------------------
-// Ask the manual-ROI nucleus choice ONCE per run (called from MAIN before the
-// image loop). Sets the global EXCLUDE_NUC.
-// ------------------------------
-function askManualRoiOptions() {
-    Dialog.create("Manual ROI options (whole run)");
-    Dialog.addMessage("Manual ROI mode. Asked ONCE for all images.\n\n"
-                    + "You will draw on a merged composite of all channels and can\n"
-                    + "add several ROIs per image (coloc runs on each in turn).");
-    // Dialog.addCheckbox("Exclude nucleus from drawn ROIs (auto, via DAPI mask)", EXCLUDE_NUC);
-    Dialog.show();
-    // EXCLUDE_NUC = Dialog.getCheckbox();
-    // nucLabel = "kept in ROI";
-    // if (EXCLUDE_NUC) nucLabel = "subtracted from ROI";
-    // print("manual ROI: nucleus " + nucLabel + " (asked once)");
 }
 
 // ------------------------------

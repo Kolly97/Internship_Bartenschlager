@@ -579,8 +579,8 @@ function askTokenMapping(sampleFile) {
     Dialog.addMessage("Example file:\n  " + sampleFile + "\n\n"
         + "Pick which token holds each field (cell line comes from the dialog, not the name).");
     Dialog.addRadioButtonGroup("Token of timepoint:", labels, 1, n, defTp);
-    Dialog.addRadioButtonGroup("Token of marker 1:",  labels, 1, n, defM1);
-    Dialog.addRadioButtonGroup("Token of marker 2:",  labels, 1, n, defM2);
+    Dialog.addRadioButtonGroup("Token of marker 1 in Channel 1:",  labels, 1, n, defM1);
+    Dialog.addRadioButtonGroup("Token of marker 2 in Channel 2:",  labels, 1, n, defM2);
     Dialog.show();
 
     // get* in the same order as add*; tokenIndexOf parses the leading "N:".
